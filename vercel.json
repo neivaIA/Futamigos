@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/copa", "destination": "/copa.html" }
+  ]
+}
