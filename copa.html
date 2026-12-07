@@ -205,6 +205,9 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
       <div class="admin-panel">
         <div class="admin-title">⚙️ Painel Admin — Times</div>
         <button class="btn btn-gold btn-block" onclick="openNovoTime()">+ Novo Time</button>
+        <div style="margin-top:8px;">
+          <button class="btn btn-primary btn-block" onclick="gerarPDF()">📄 Imprimir / Salvar PDF</button>
+        </div>
       </div>
     </div>
     <div id="lista-times"></div>
@@ -782,6 +785,119 @@ window.closeModal=function(id){document.getElementById(id).classList.remove('ope
 document.querySelectorAll('.modal-bg').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open');}));
 
 // ========== TOAST ==========
+// ========== PDF ==========
+window.gerarPDF=function(){
+  const cls=calcClassificacao();
+  const grupos=jogos.filter(j=>j.tipo==='grupo').sort((a,b)=>a.ordem-b.ordem);
+  const final=jogos.find(j=>j.tipo==='final');
+
+  // monta rodadas
+  const rodadas={};
+  grupos.forEach(j=>{if(!rodadas[j.rodada])rodadas[j.rodada]=[];rodadas[j.rodada].push(j);});
+
+  function tNome(id){const t=times.find(x=>x.id===id);return t?t.nome:'?';}
+  function tCor(id){const t=times.find(x=>x.id===id);return t?t.cor:'#1a2744';}
+  function pNome(id){const p=players.find(x=>x.id===id);return p?p.name:'?';}
+
+  // times com jogadores
+  const timesHTML=times.map(t=>{
+    const jogs=(t.jogadores||[]).map((id,i)=>`<tr><td style="padding:3px 8px;color:#555;font-size:11px;">${i+1}.</td><td style="padding:3px 8px;font-size:12px;">${pNome(id)}</td></tr>`).join('');
+    return`<div style="break-inside:avoid;margin-bottom:14px;border:1.5px solid #e5e7eb;border-radius:10px;overflow:hidden;">
+      <div style="background:${t.cor||'#1a2744'};color:#fff;padding:8px 12px;font-weight:700;font-size:13px;">${t.nome} <span style="font-weight:400;font-size:11px;opacity:.85;">(${(t.jogadores||[]).length} jogadores)</span></div>
+      <table style="width:100%;border-collapse:collapse;">${jogs}</table>
+    </div>`;
+  }).join('');
+
+  // classificação
+  const claHTML=`<table style="width:100%;border-collapse:collapse;font-size:11px;">
+    <tr style="background:#1a2744;color:#fff;">
+      <th style="padding:5px 8px;text-align:left;">#</th>
+      <th style="padding:5px 8px;text-align:left;">Time</th>
+      <th style="padding:5px 4px;text-align:center;">J</th>
+      <th style="padding:5px 4px;text-align:center;">V</th>
+      <th style="padding:5px 4px;text-align:center;">E</th>
+      <th style="padding:5px 4px;text-align:center;">D</th>
+      <th style="padding:5px 4px;text-align:center;">SG</th>
+      <th style="padding:5px 8px;text-align:center;font-weight:700;">P</th>
+    </tr>
+    ${cls.map((t,i)=>`<tr style="background:${i%2===0?'#f9fafb':'#fff'};${i<2?'border-left:3px solid #f9a825;':''}" >
+      <td style="padding:4px 8px;font-weight:700;">${i+1}</td>
+      <td style="padding:4px 8px;font-weight:${i<2?700:400};">${t.nome}</td>
+      <td style="padding:4px 4px;text-align:center;">${t.j}</td>
+      <td style="padding:4px 4px;text-align:center;">${t.v}</td>
+      <td style="padding:4px 4px;text-align:center;">${t.e}</td>
+      <td style="padding:4px 4px;text-align:center;">${t.d}</td>
+      <td style="padding:4px 4px;text-align:center;">${t.gf-t.gc>0?'+':''}${t.gf-t.gc}</td>
+      <td style="padding:4px 8px;text-align:center;font-weight:700;color:#1a2744;">${t.pts}</td>
+    </tr>`).join('')}
+  </table>`;
+
+  // jogos
+  let jogosHTML='';
+  Object.keys(rodadas).sort((a,b)=>a-b).forEach(r=>{
+    jogosHTML+=`<div style="font-weight:700;font-size:12px;color:#6b7280;margin:10px 0 4px;">Rodada ${r}</div>`;
+    rodadas[r].forEach(j=>{
+      const placar=j.encerrado?`${j.gols1} × ${j.gols2}`:'— × —';
+      const status=j.encerrado?'Encerrado':'Pendente';
+      const statusCor=j.encerrado?'#15803d':'#854d0e';
+      jogosHTML+=`<div style="break-inside:avoid;display:flex;align-items:center;gap:8px;padding:6px 10px;margin-bottom:4px;background:#f9fafb;border-radius:7px;border:1px solid #e5e7eb;">
+        <div style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${tCor(j.time1)};flex-shrink:0;"></div>
+        <span style="flex:1;font-size:12px;font-weight:600;">${tNome(j.time1)}</span>
+        <span style="font-weight:800;font-size:13px;padding:2px 10px;background:#1a2744;color:#fff;border-radius:6px;">${placar}</span>
+        <span style="flex:1;font-size:12px;font-weight:600;text-align:right;">${tNome(j.time2)}</span>
+        <div style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${tCor(j.time2)};flex-shrink:0;"></div>
+        <span style="font-size:10px;color:${statusCor};font-weight:600;min-width:58px;text-align:right;">${status}</span>
+      </div>`;
+    });
+  });
+  if(final){
+    const t1f=final.time1?tNome(final.time1):(cls.length>=1?cls[0].nome:'1º Colocado');
+    const t2f=final.time2?tNome(final.time2):(cls.length>=2?cls[1].nome:'2º Colocado');
+    const placarF=final.encerrado?`${final.gols1} × ${final.gols2}`:'— × —';
+    jogosHTML+=`<div style="font-weight:700;font-size:12px;color:#f9a825;margin:14px 0 4px;">🏆 FINAL</div>
+      <div style="break-inside:avoid;display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff8e1;border:2px solid #f9a825;border-radius:9px;">
+        <span style="flex:1;font-size:13px;font-weight:700;">${t1f}</span>
+        <span style="font-weight:900;font-size:15px;padding:3px 12px;background:#1a2744;color:#fff;border-radius:7px;">${placarF}</span>
+        <span style="flex:1;font-size:13px;font-weight:700;text-align:right;">${t2f}</span>
+      </div>`;
+  }
+
+  const html=`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
+  <title>Copa Baba — Tabela Completa</title>
+  <style>
+    body{font-family:Arial,sans-serif;margin:0;padding:20px;color:#1a2744;}
+    @media print{body{padding:10px;} .no-print{display:none;}}
+  </style>
+  </head><body>
+  <div style="text-align:center;margin-bottom:20px;border-bottom:3px solid #1a2744;padding-bottom:14px;">
+    <div style="font-weight:900;font-size:22px;color:#1a2744;">🏆 COPA BABA</div>
+    <div style="font-size:13px;color:#6b7280;margin-top:4px;">Baneb Entre Amigos · Gerado em ${new Date().toLocaleDateString('pt-BR')}</div>
+  </div>
+  <div class="no-print" style="text-align:center;margin-bottom:16px;">
+    <button onclick="window.print()" style="background:#1a2744;color:#fff;border:none;padding:10px 24px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">🖨️ Imprimir / Salvar PDF</button>
+  </div>
+
+  <div style="font-weight:800;font-size:15px;color:#1a2744;margin-bottom:10px;border-left:4px solid #f9a825;padding-left:8px;">Times e Jogadores</div>
+  ${timesHTML}
+
+  <div style="font-weight:800;font-size:15px;color:#1a2744;margin:18px 0 10px;border-left:4px solid #f9a825;padding-left:8px;">Classificação</div>
+  ${claHTML}
+
+  <div style="font-weight:800;font-size:15px;color:#1a2744;margin:18px 0 10px;border-left:4px solid #f9a825;padding-left:8px;">Tabela de Jogos</div>
+  ${jogosHTML}
+  </body></html>`;
+
+  const blob=new Blob([html],{type:'text/html'});
+  const url=URL.createObjectURL(blob);
+  const w=window.open(url,'_blank');
+  if(!w){
+    // fallback: download direto
+    const a=document.createElement('a');
+    a.href=url;a.download='copa-baba.html';a.click();
+  }
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+};
+
 window.toast=function(msg,type){
   const el=document.getElementById('toast');
   el.textContent=msg;
