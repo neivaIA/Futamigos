@@ -226,7 +226,8 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
     <div id="admin-jogos-panel" style="display:none;">
       <div class="admin-panel">
         <div class="admin-title">⚙️ Painel Admin — Jogos</div>
-        <button class="btn btn-gold btn-block" onclick="gerarTabela()">🔄 Gerar/Regenerar Tabela de Jogos</button>
+        <button class="btn btn-gold btn-block" onclick="gerarTabelaTorquato()">📅 Gerar Tabela da Copa (com horários)</button>
+        <div style="margin-top:8px;"><button class="btn btn-ghost btn-block btn-sm" onclick="gerarTabela()">🔄 Gerar tabela automática (sem horários)</button></div>
         <div style="font-size:.7rem;color:#92400e;margin-top:6px;">⚠️ Só gere após montar todos os 5 times</div>
       </div>
     </div>
@@ -562,6 +563,28 @@ window.gerarTabela=async function(){
   try{await batch.commit();toast('✅ Tabela gerada!','ok');}catch(e){toast('Erro ao gerar','err');}
 };
 
+// Tabela fixa da Copa Torquato (12/12/2026): ordem e horários da súmula
+window.gerarTabelaTorquato=async function(){
+  const norm=s=>(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+  const chaves={1:'rafa',2:'henrique',3:'filipe',4:'talmo',5:'erlon'};
+  const mapa={};const faltando=[];
+  Object.entries(chaves).forEach(([n,k])=>{
+    const t=times.find(x=>norm(x.nome).includes(k));
+    if(t)mapa[n]=t.id;else faltando.push(`Time ${n} (${k})`);
+  });
+  if(faltando.length){alert('Cadastre primeiro os times. Não encontrei: '+faltando.join(', ')+'.\nO nome de cada time precisa conter o nome do capitão (ex: "Time 1 - Rafa").');return;}
+  if(!confirm('Gerar a tabela da Copa Torquato (10 jogos + final) com os horários? Jogos sem resultado serão substituídos.'))return;
+  const agenda=[[1,2,'08:00'],[3,4,'08:15'],[1,5,'08:30'],[2,3,'08:45'],[4,5,'09:00'],[1,3,'09:15'],[2,4,'09:30'],[3,5,'09:45'],[1,4,'10:00'],[2,5,'10:15']];
+  const batch=writeBatch(db);
+  jogos.filter(j=>!j.encerrado).forEach(j=>batch.delete(doc(db,'copa_jogos',j.id)));
+  const base=Date.now();
+  agenda.forEach(([a,b,hora],i)=>{
+    batch.set(doc(db,'copa_jogos',`g_${base}_${i+1}`),{time1:mapa[a],time2:mapa[b],gols1:0,gols2:0,encerrado:false,tipo:'grupo',rodada:1,ordem:i+1,hora,statsTime1:[],statsTime2:[]});
+  });
+  batch.set(doc(db,'copa_jogos',`f_${base}`),{time1:'',time2:'',gols1:0,gols2:0,encerrado:false,tipo:'final',rodada:2,ordem:999,hora:'10:40',statsTime1:[],statsTime2:[]});
+  try{await batch.commit();toast('✅ Tabela da Copa gerada!','ok');}catch(e){toast('Erro ao gerar','err');}
+};
+
 function organizarRodadas(tids){
   // algoritmo de round-robin com by se número ímpar
   const n=tids.length%2===0?tids.length:tids.length+1;
@@ -610,7 +633,7 @@ function renderJogoCard(j){
   const placarCls=j.encerrado?'encerrado':'';
   const badge=j.encerrado?`<span class="badge badge-ok">Encerrado</span>`:isFinal?`<span class="badge badge-final">FINAL</span>`:`<span class="badge badge-pend">Pendente</span>`;
   return`<div class="jogo-card">
-    <div class="jogo-header">Rodada ${isFinal?'Final':j.rodada} · ${badge}</div>
+    <div class="jogo-header">${isFinal?'Final':(j.hora?'Jogo '+j.ordem:'Rodada '+j.rodada)}${j.hora?' · 🕐 '+j.hora:''} · ${badge}</div>
     <div class="jogo-times">
       <div><div class="jogo-time-nome">${t1nome}</div>${t1?`<div style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${t1.cor};margin-top:3px;"></div>`:''}</div>
       <div class="jogo-placar ${placarCls}">${j.encerrado?`${j.gols1} × ${j.gols2}`:'× × ×'}</div>
@@ -846,7 +869,7 @@ window.gerarPDF=function(){
         <span style="font-weight:800;font-size:13px;padding:2px 10px;background:#1a2744;color:#fff;border-radius:6px;">${placar}</span>
         <span style="flex:1;font-size:12px;font-weight:600;text-align:right;">${tNome(j.time2)}</span>
         <div style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${tCor(j.time2)};flex-shrink:0;"></div>
-        <span style="font-size:10px;color:${statusCor};font-weight:600;min-width:58px;text-align:right;">${status}</span>
+        <span style="font-size:10px;color:${statusCor};font-weight:600;min-width:90px;text-align:right;">${j.hora?j.hora+' · ':''}${status}</span>
       </div>`;
     });
   });
@@ -854,7 +877,7 @@ window.gerarPDF=function(){
     const t1f=final.time1?tNome(final.time1):(cls.length>=1?cls[0].nome:'1º Colocado');
     const t2f=final.time2?tNome(final.time2):(cls.length>=2?cls[1].nome:'2º Colocado');
     const placarF=final.encerrado?`${final.gols1} × ${final.gols2}`:'— × —';
-    jogosHTML+=`<div style="font-weight:700;font-size:12px;color:#f9a825;margin:14px 0 4px;">🏆 FINAL</div>
+    jogosHTML+=`<div style="font-weight:700;font-size:12px;color:#f9a825;margin:14px 0 4px;">🏆 FINAL${final.hora?' · '+final.hora:''}</div>
       <div style="break-inside:avoid;display:flex;align-items:center;gap:8px;padding:8px 12px;background:#fff8e1;border:2px solid #f9a825;border-radius:9px;">
         <span style="flex:1;font-size:13px;font-weight:700;">${t1f}</span>
         <span style="font-weight:900;font-size:15px;padding:3px 12px;background:#1a2744;color:#fff;border-radius:7px;">${placarF}</span>
